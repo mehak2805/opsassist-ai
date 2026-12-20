@@ -3,7 +3,7 @@ import os
 import requests
 import streamlit as st
 
-GROQ_MODEL = "llama-3.3-70b-versatile"
+GROQ_MODEL = "openai/gpt-oss-120b"
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 
 LOCAL_MODEL = "llama3.2:latest"
@@ -20,12 +20,7 @@ def get_groq_key():
 
 
 def generate_cloud_response(prompt, conversation_history=None):
-
-    messages = []
-
-    if conversation_history:
-        messages.extend(conversation_history)
-
+    messages = list(conversation_history or [])
     messages.append({
         "role": "user",
         "content": prompt
@@ -33,45 +28,35 @@ def generate_cloud_response(prompt, conversation_history=None):
 
     api_key = get_groq_key()
 
+    if not api_key:
+        raise RuntimeError("GROQ_API_KEY is missing.")
+
     try:
-        if api_key:
-            response = requests.post(
-                GROQ_URL,
-                headers={
-                    "Authorization": f"Bearer {api_key}",
-                    "Content-Type": "application/json"
-                },
-                json={
-                    "model": GROQ_MODEL,
-                    "messages": messages,
-                    "temperature": 0.5,
-                    "max_tokens": 1024
-                },
-                timeout=120
-            )
-
-            response.raise_for_status()
-
-            result = response.json()
-            return result["choices"][0]["message"]["content"]
-
-        # Local Ollama fallback
         response = requests.post(
-            LOCAL_URL,
-            json={
-                "model": LOCAL_MODEL,
-                "messages": messages,
-                "stream": False
+            GROQ_URL,
+            headers={
+                "Authorization": f"Bearer {api_key.strip()}",
+                "Content-Type": "application/json"
             },
-            timeout=180
+            json={
+                "model": GROQ_MODEL,
+                "messages": messages,
+                "temperature": 0.5,
+                "max_tokens": 1024
+            },
+            timeout=120
         )
 
-        response.raise_for_status()
+        if not response.ok:
+            raise RuntimeError(
+                f"Groq API Error {response.status_code}: "
+                f"{response.text[:500]}"
+            )
 
         result = response.json()
-        return result["message"]["content"]
+        return result["choices"][0]["message"]["content"]
 
     except requests.RequestException as exc:
         raise RuntimeError(
-            f"AI connection failed: {exc}"
+            f"Groq connection failed: {exc}"
         ) from exc
